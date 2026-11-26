@@ -1,3 +1,7 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dual-Gate GAA FeFET CIM</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -455,8 +459,10 @@ clearPad();
 let drawing = false, last = null;
 function pos(e) { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) * 280 / r.width, (e.clientY - r.top) * 280 / r.height]; }
 pad.addEventListener("pointerdown", (e) => { drawing = true; last = pos(e); pad.setPointerCapture(e.pointerId); stroke(last, last); });
-pad.addEventListener("pointermove", (e) => { if (!drawing) return; const p = pos(e); stroke(last, p); last = p; });
-const end = () => { if (drawing) { drawing = false; fromPad(); } };
+let liveT = 0, liveQ = null;   // live prediction while drawing (throttled)
+function liveRun() { const now = performance.now(); if (now - liveT >= 150) { liveT = now; fromPad(); } else if (!liveQ) liveQ = setTimeout(() => { liveQ = null; if (drawing) { liveT = performance.now(); fromPad(); } }, 150 - (now - liveT)); }
+pad.addEventListener("pointermove", (e) => { if (!drawing) return; const p = pos(e); stroke(last, p); last = p; liveRun(); });
+const end = () => { if (drawing) { drawing = false; if (liveQ) { clearTimeout(liveQ); liveQ = null; } fromPad(); } };
 pad.addEventListener("pointerup", end); pad.addEventListener("pointercancel", end);
 function stroke(a, b) { pctx.strokeStyle = "#fff"; pctx.lineWidth = 22; pctx.lineCap = "round"; pctx.beginPath(); pctx.moveTo(a[0], a[1]); pctx.lineTo(b[0], b[1]); pctx.stroke(); }
 $("clear").onclick = () => { clearPad(); img = new Array(784).fill(0); selPos = null; run(); };
