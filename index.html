@@ -208,10 +208,11 @@ footer { color: var(--muted); font-size: .8rem; line-height: 1.6; }
 
   <section aria-labelledby="se">
     <h2 id="se"><span class="step">5</span>우리 9×2 회로로 경계선 찾기</h2>
-    <p class="note">KiCad 회로의 어레이에는 1열에 Sobel-X, 2열에 Sobel-Y 필터가 저장되어 있습니다. 쓴 숫자의 28 × 28 모든 위치를 이 두 열로 한 번씩 읽으면(784번 × 100 ns ≈ 78 µs) 세로 경계와 가로 경계가 나옵니다. 그림을 누르면 그 위치의 입력 9개가 2번 회로에 들어갑니다.</p>
+    <p class="note">KiCad 회로의 어레이에는 1열에 Sobel-X, 2열에 Sobel-Y 필터가 저장되어 있습니다. 쓴 숫자의 28 × 28 모든 위치를 이 두 열로 한 번씩 읽으면(784번 × 100 ns ≈ 78 µs) 세로 경계와 가로 경계가 나옵니다. 그림을 누르면 그 위치의 입력 9개가 2번 회로에 들어갑니다. 2번에서 가중치를 바꾸면 이 그림도 바뀐 가중치로 다시 계산됩니다.</p>
+    <div class="row" style="align-items:center"><span class="badge" id="ewbadge"></span><button id="esob">Sobel 필터로 되돌리기</button></div>
     <div class="edges">
-      <figure><canvas id="ex" width="28" height="28"></canvas><figcaption>1열 Sobel-X<br>세로 경계</figcaption></figure>
-      <figure><canvas id="ey" width="28" height="28"></canvas><figcaption>2열 Sobel-Y<br>가로 경계</figcaption></figure>
+      <figure><canvas id="ex" width="28" height="28"></canvas><figcaption id="excap">1열 Sobel-X<br>세로 경계</figcaption></figure>
+      <figure><canvas id="ey" width="28" height="28"></canvas><figcaption id="eycap">2열 Sobel-Y<br>가로 경계</figcaption></figure>
       <figure><canvas id="em" width="28" height="28"></canvas><figcaption>합친 경계<br>√(X² + Y²)</figcaption></figure>
     </div>
     <div class="legend"><span><span class="sw" style="background:var(--pos)"></span>A − B &gt; 0</span><span><span class="sw" style="background:var(--neg)"></span>A − B &lt; 0</span><span>값 = 회로 출력 코드 (LSB)</span></div>
@@ -549,7 +550,11 @@ function patchAt(y, x) { const b = []; for (let k = 0; k < 9; k++) { const yy = 
 function colCode(bits, K) { const [a, b] = RS.sums(bits, K); return RS.adc(RS.vT(a)) - RS.adc(RS.vT(b)); }
 function drawEdges() {
   if (!out) return;
-  const K1 = SIM.write.levels[1], K2 = SIM.write.levels[2], P = hex(css("--pos")), N = hex(css("--neg")), Z = hex(css("--panel")), F = hex(css("--fg"));
+  const K1 = wK1, K2 = wK2, P = hex(css("--pos")), N = hex(css("--neg")), Z = hex(css("--panel")), F = hex(css("--fg"));
+  const sob = isSobel(), s1 = sameK(wK1, SIM.write.levels[1]), s2 = sameK(wK2, SIM.write.levels[2]);
+  $("excap").innerHTML = s1 ? "1열 Sobel-X<br>세로 경계" : "1열 (바꾼 가중치)<br>출력"; $("eycap").innerHTML = s2 ? "2열 Sobel-Y<br>가로 경계" : "2열 (바꾼 가중치)<br>출력";
+  $("ewbadge").innerHTML = sob ? "지금 가중치: <b>Sobel 필터</b> (ngspice로 쓴 값)" : "지금 가중치: <b>2번에서 바꾼 가중치</b>";
+  $("esob").disabled = sob;
   const gx = new Float32Array(784), gy = new Float32Array(784);
   for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) { const b = patchAt(y, x); gx[y * 28 + x] = colCode(b, K1); gy[y * 28 + x] = colCode(b, K2); }
   const mx = Math.max(1, ...gx.map(Math.abs), ...gy.map(Math.abs));
@@ -559,11 +564,11 @@ function drawEdges() {
   paint("ex", (i) => signed(gx[i])); paint("ey", (i) => signed(gy[i]));
   const mm = Math.max(1, ...Array.from(gx, (v, i) => Math.hypot(v, gy[i])));
   paint("em", (i) => mix(Z, F, Math.hypot(gx[i], gy[i]) / mm));
-  $("enote").textContent = `가장 강한 경계: Sobel-X ${Math.max(...gx)} / ${Math.min(...gx)} LSB, Sobel-Y ${Math.max(...gy)} / ${Math.min(...gy)} LSB`;
+  $("enote").textContent = `가장 강한 출력 (최대 / 최소): ${s1 ? "1열 Sobel-X" : "1열"} ${Math.max(...gx)} / ${Math.min(...gx)} LSB, ${s2 ? "2열 Sobel-Y" : "2열"} ${Math.max(...gy)} / ${Math.min(...gy)} LSB`;
 }
 ["ex", "ey", "em"].forEach((id) => $(id).addEventListener("click", (e) => { if (!out) return; const r = e.target.getBoundingClientRect();
   const y = Math.min(27, Math.floor((e.clientY - r.top) / r.height * 28)), x = Math.min(27, Math.floor((e.clientX - r.left) / r.width * 28));
-  setBits(patchAt(y, x), `5번 그림의 (행 ${y + 1}, 열 ${x + 1}) 위치 입력을 넣었습니다. 1열 출력 ${colCode(patchAt(y, x), SIM.write.levels[1])}, 2열 ${colCode(patchAt(y, x), SIM.write.levels[2])} LSB.`);
+  setBits(patchAt(y, x), `5번 그림의 (행 ${y + 1}, 열 ${x + 1}) 위치 입력을 넣었습니다. 1열 출력 ${colCode(patchAt(y, x), wK1)}, 2열 ${colCode(patchAt(y, x), wK2)} LSB.`);
   $("sr").scrollIntoView({ behavior: "smooth", block: "start" }); }));
 
 /* ---------- 6. variation ---------- */
@@ -644,6 +649,7 @@ function drawWgrid() {
 }
 function setW(f) { wK1 = f(0); wK2 = f(1); setBits(rBits); }
 $("wsob").onclick = () => setW((c) => (c ? K2 : K1).map((L) => L.slice()));
+$("esob").onclick = () => $("wsob").click();
 $("wpos").onclick = () => setW(() => Array.from({ length: 9 }, () => [0, 3]));
 $("wneg").onclick = () => setW(() => Array.from({ length: 9 }, () => [3, 0]));
 $("wzero").onclick = () => setW(() => Array.from({ length: 9 }, () => [3, 3]));
@@ -652,7 +658,7 @@ function setBits(bits, msg) {
   rBits = bits.slice();
   if (isRef()) RDc = RD;
   else { const o = RS.synth(RD, wK1, wK2, rBits, K1, K2); RDc = Object.assign({}, RD, o, { ga1: rBits[0] ? RD.ga1 : RD.ga2, gb1: rBits[0] ? RD.gb1 : RD.gb2 }); }
-  drawWgrid();
+  drawWgrid(); if (typeof out !== "undefined" && out) drawEdges();
   $("patch").innerHTML = rBits.map((v, i) => `<button class="${v ? "on" : ""}" data-i="${i}" aria-pressed="${!!v}">${v}<br><span style="font-size:.62rem;opacity:.75">${i + 1}행</span></button>`).join("");
   [...$("patch").children].forEach((bt) => bt.onclick = () => { const nb = rBits.slice(); nb[+bt.dataset.i] ^= 1; setBits(nb); });
   $("srcbadge").innerHTML = (msg ? msg + "<br>" : "") + (isRef() ? "지금 파형: <b>ngspice 원본</b> (KiCad 회로 그대로 시뮬레이션)" :
